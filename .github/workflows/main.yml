@@ -1,35 +1,61 @@
+name: Keep Codespace Alive (Every 5 Minutes)
+
+on:
+  schedule:
+    - cron: '*/5 * * * *'      # Chạy mỗi 5 phút (00, 05, 10, 15, ..., 55)
+  workflow_dispatch:           # Cho phép chạy thủ công
+
+jobs:
+  start-codespace:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
       - name: Check status & Start Codespace if needed
         env:
           GH_TOKEN: ${{ secrets.CODESPACE_PAT }}
           CODESPACE_NAME: "curly-giggle-5g9prprqw4xg375q"
         run: |
-          echo "🕒 $(date '+%Y-%m-%d %H:%M:%S UTC') - Kiểm tra Codespace..."
+          echo "=================================================="
+          echo "🕒 $(date '+%Y-%m-%d %H:%M:%S UTC') - Bắt đầu kiểm tra Codespace"
+          echo "Codespace name: $CODESPACE_NAME"
+          echo "=================================================="
 
           # Lấy trạng thái hiện tại
-          STATUS=$(curl -L -s \
+          JSON_RESPONSE=$(curl -L -s \
             -H "Accept: application/vnd.github+json" \
             -H "Authorization: Bearer $GH_TOKEN" \
             -H "X-GitHub-Api-Version: 2022-11-28" \
-            https://api.github.com/user/codespaces/$CODESPACE_NAME | jq -r '.state // "unknown"')
+            https://api.github.com/user/codespaces/$CODESPACE_NAME)
 
-          echo "📊 Trạng thái hiện tại: $STATUS"
+          STATUS=$(echo "$JSON_RESPONSE" | jq -r '.state // "unknown"')
+          DISPLAY_NAME=$(echo "$JSON_RESPONSE" | jq -r '.display_name // "N/A"')
 
-          # Các trạng thái cần start lại
+          echo "📊 Trạng thái hiện tại : $STATUS"
+          echo "📛 Tên hiển thị     : $DISPLAY_NAME"
+
+          # Các trạng thái cần phải start lại
           if [[ "$STATUS" == "Stopped" || "$STATUS" == "Shutdown" || "$STATUS" == "null" || "$STATUS" == "unknown" ]]; then
-            echo "🔄 Codespace đang $STATUS → Đang gửi lệnh start..."
-            
-            RESPONSE=$(curl -L -X POST \
+            echo "🔄 Codespace đang $STATUS → Đang gửi lệnh START..."
+
+            START_RESPONSE=$(curl -L -X POST \
               -H "Accept: application/vnd.github+json" \
               -H "Authorization: Bearer $GH_TOKEN" \
               -H "X-GitHub-Api-Version: 2022-11-28" \
               https://api.github.com/user/codespaces/$CODESPACE_NAME/start 2>&1)
-            
-            echo "📋 Response từ API:"
-            echo "$RESPONSE" | jq . 2>/dev/null || echo "$RESPONSE"
-            echo "✅ Đã gửi lệnh start!"
-            
+
+            echo "📋 Response từ Start API:"
+            echo "$START_RESPONSE" | jq . 2>/dev/null || echo "$START_RESPONSE"
+            echo "✅ ĐÃ GỬI LỆNH START THÀNH CÔNG!"
+
           elif [[ "$STATUS" == "Available" || "$STATUS" == "Running" || "$STATUS" == "Starting" ]]; then
-            echo "✅ Codespace đang hoạt động ($STATUS), không cần start."
+            echo "✅ Codespace đang hoạt động bình thường ($STATUS) → Không cần start."
           else
-            echo "⚠️ Trạng thái lạ: $STATUS → Không start."
+            echo "⚠️ Trạng thái chưa xử lý: $STATUS"
+            echo "Toàn bộ JSON response:"
+            echo "$JSON_RESPONSE" | jq .
           fi
+
+          echo "=================================================="
+          echo "🏁 Kết thúc kiểm tra lúc $(date '+%Y-%m-%d %H:%M:%S UTC')"
