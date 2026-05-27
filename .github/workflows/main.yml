@@ -1,61 +1,45 @@
-name: Keep Codespace Alive (Every 5 Minutes)
+image: macos-monterey
 
-on:
-  schedule:
-    - cron: '*/5 * * * *'      # Chạy mỗi 5 phút (00, 05, 10, 15, ..., 55)
-  workflow_dispatch:           # Cho phép chạy thủ công
+build_script:
+  - bash: |
+      set -e
 
-jobs:
-  start-codespace:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
+      echo "== CREATE USER =="
+      sudo dscl . -create /Users/minhmeocute
+      sudo dscl . -create /Users/minhmeocute UserShell /bin/bash
+      sudo dscl . -create /Users/minhmeocute RealName "minhmeocute"
+      sudo dscl . -create /Users/minhmeocute UniqueID 530
+      sudo dscl . -create /Users/minhmeocute PrimaryGroupID 20
+      sudo dscl . -create /Users/minhmeocute NFSHomeDirectory /Users/minhmeocute
 
-    steps:
-      - name: Check status & Start Codespace if needed
-        env:
-          GH_TOKEN: ${{ secrets.CODESPACE_PAT }}
-          CODESPACE_NAME: "curly-giggle-5g9prprqw4xg375q"
-        run: |
-          echo "=================================================="
-          echo "🕒 $(date '+%Y-%m-%d %H:%M:%S UTC') - Bắt đầu kiểm tra Codespace"
-          echo "Codespace name: $CODESPACE_NAME"
-          echo "=================================================="
+      sudo dscl . -passwd /Users/minhmeocute Binhminh12
 
-          # Lấy trạng thái hiện tại
-          JSON_RESPONSE=$(curl -L -s \
-            -H "Accept: application/vnd.github+json" \
-            -H "Authorization: Bearer $GH_TOKEN" \
-            -H "X-GitHub-Api-Version: 2022-11-28" \
-            https://api.github.com/user/codespaces/$CODESPACE_NAME)
+      sudo createhomedir -c -u minhmeocute || true
+      sudo dscl . -append /Groups/admin GroupMembership minhmeocute || true
 
-          STATUS=$(echo "$JSON_RESPONSE" | jq -r '.state // "unknown"')
-          DISPLAY_NAME=$(echo "$JSON_RESPONSE" | jq -r '.display_name // "N/A"')
+      echo "== ENABLE VNC =="
+      sudo /System/Library/CoreServices/RemoteManagement/ARDAgent.app/Contents/Resources/kickstart \
+        -activate -configure -allowAccessFor -allUsers -privs -all
 
-          echo "📊 Trạng thái hiện tại : $STATUS"
-          echo "📛 Tên hiển thị     : $DISPLAY_NAME"
+      sudo /System/Library/CoreServices/RemoteManagement/ARDAgent.app/Contents/Resources/kickstart \
+        -configure -clientopts -setvnclegacy -vnclegacy yes
 
-          # Các trạng thái cần phải start lại
-          if [[ "$STATUS" == "Stopped" || "$STATUS" == "Shutdown" || "$STATUS" == "null" || "$STATUS" == "unknown" ]]; then
-            echo "🔄 Codespace đang $STATUS → Đang gửi lệnh START..."
+      echo "== START PINGGY TUNNEL =="
+      SSH_CMD="ssh -p 443 -o StrictHostKeyChecking=no -R0:127.0.0.1:5900 tcp@free.pinggy.io"
 
-            START_RESPONSE=$(curl -L -X POST \
-              -H "Accept: application/vnd.github+json" \
-              -H "Authorization: Bearer $GH_TOKEN" \
-              -H "X-GitHub-Api-Version: 2022-11-28" \
-              https://api.github.com/user/codespaces/$CODESPACE_NAME/start 2>&1)
+      $SSH_CMD > pinggy.log 2>&1 &
 
-            echo "📋 Response từ Start API:"
-            echo "$START_RESPONSE" | jq . 2>/dev/null || echo "$START_RESPONSE"
-            echo "✅ ĐÃ GỬI LỆNH START THÀNH CÔNG!"
+      sleep 6
 
-          elif [[ "$STATUS" == "Available" || "$STATUS" == "Running" || "$STATUS" == "Starting" ]]; then
-            echo "✅ Codespace đang hoạt động bình thường ($STATUS) → Không cần start."
-          else
-            echo "⚠️ Trạng thái chưa xử lý: $STATUS"
-            echo "Toàn bộ JSON response:"
-            echo "$JSON_RESPONSE" | jq .
-          fi
+      LINK=$(grep -Eo "tcp://[^ ]+" pinggy.log | head -n 1 || true)
 
-          echo "=================================================="
-          echo "🏁 Kết thúc kiểm tra lúc $(date '+%Y-%m-%d %H:%M:%S UTC')"
+      echo "=========================="
+      echo "PINGGY LINK: $LINK"
+      echo "=========================="
+
+      echo "== RANDOM HELLO LOOP =="
+
+      while true; do
+        echo "hello from macos"
+        sleep $((RANDOM % 6 + 5))
+      done
